@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="ocean">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EpiSim — SIR Epidemiology Simulator (Rust + WebAssembly)</title>
+  <meta name="description" content="An interactive SIR epidemic model running in your browser, powered by Rust compiled to WebAssembly. Tune transmission and recovery rates to watch an outbreak unfold." />
+
+  <!-- Open Graph / LinkedIn link preview -->
+  <meta property="og:title" content="EpiSim — SIR Epidemiology Simulator" />
+  <meta property="og:description" content="Watch an epidemic unfold: a Rust + WebAssembly SIR model with real-time charts." />
+  <meta property="og:type" content="website" />
+
+  <link rel="stylesheet" href="./styles.css" />
+
+  <!-- Apply the saved theme before first paint (avoids a flash of the wrong palette) -->
+  <script>
+    try {
+      var savedTheme = localStorage.getItem("episim-theme");
+      if (savedTheme && ["natural", "ocean", "dusk", "light"].indexOf(savedTheme) >= 0) {
+        document.documentElement.dataset.theme = savedTheme;
+      }
+    } catch (e) {}
+  </script>
+
+  <!-- KaTeX: typesets equations with LaTeX-quality output -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-badges">
+      <span class="badge">🦀 Rust</span>
+      <span class="badge">⚡ WebAssembly</span>
+      <span class="badge">📈 Runge–Kutta 4</span>
+    </div>
+    <h1>EpiSim</h1>
+    <p class="subtitle">
+      See how a disease spreads through a population — an interactive simulator for
+      everyone, no science background needed.
+    </p>
+    <p class="tagline">
+      An interactive <strong>SIR epidemiology simulator</strong>. The math runs in
+      <strong>Rust compiled to WebAssembly</strong> — tune the parameters and watch an
+      outbreak unfold in real time.
+    </p>
+
+    <div class="theme-picker" role="group" aria-label="Color theme">
+      <span class="theme-label">Theme</span>
+      <button class="swatch" data-theme="natural" title="Natural" aria-label="Natural theme">
+        <span style="background:#6ba3c7"></span><span style="background:#d67b50"></span><span style="background:#8aa86b"></span>
+      </button>
+      <button class="swatch" data-theme="ocean" title="Ocean" aria-label="Ocean theme">
+        <span style="background:#4facfe"></span><span style="background:#fbbf24"></span><span style="background:#2dd4bf"></span>
+      </button>
+      <button class="swatch" data-theme="dusk" title="Dusk" aria-label="Dusk theme">
+        <span style="background:#a78bfa"></span><span style="background:#fb7185"></span><span style="background:#fbbf24"></span>
+      </button>
+      <button class="swatch" data-theme="light" title="Light" aria-label="Light theme">
+        <span style="background:#2e86ab"></span><span style="background:#d95d39"></span><span style="background:#3f8f5f"></span>
+      </button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Controls -->
+    <aside class="panel controls">
+      <h2>Model parameters</h2>
+
+      <div class="field">
+        <label for="preset">Scenario preset</label>
+        <select id="preset">
+          <option value="custom" selected>Custom</option>
+          <option value="flu">Seasonal flu (R₀ ≈ 1.3)</option>
+          <option value="covid">COVID-19, no measures (R₀ ≈ 2.8)</option>
+          <option value="measles">Measles (R₀ ≈ 14)</option>
+        </select>
+      </div>
+
+      <div class="slider-field">
+        <div class="slider-label"><label for="population">Population</label><output id="population-out">10,000</output></div>
+        <input id="population" type="range" min="100" max="1000000" step="100" value="10000" />
+      </div>
+
+      <div class="slider-field">
+        <div class="slider-label"><label for="beta">Transmission rate β</label><output id="beta-out">0.56</output></div>
+        <input id="beta" type="range" min="0" max="3" step="0.01" value="0.56" />
+        <p class="hint">Contacts per day that lead to infection</p>
+      </div>
+
+      <div class="slider-field">
+        <div class="slider-label"><label for="gamma">Recovery rate γ</label><output id="gamma-out">0.20</output></div>
+        <input id="gamma" type="range" min="0.02" max="1" step="0.01" value="0.20" />
+        <p class="hint">1 / infectious period (days)</p>
+      </div>
+
+      <div class="slider-field">
+        <div class="slider-label"><label for="initial">Initially infected</label><output id="initial-out">10</output></div>
+        <input id="initial" type="range" min="1" max="1000" step="1" value="10" />
+      </div>
+
+      <div class="slider-field">
+        <div class="slider-label"><label for="vaccination">Vaccination %</label><output id="vaccination-out">0%</output></div>
+        <input id="vaccination" type="range" min="0" max="95" step="1" value="0" />
+        <p class="hint">Fraction moved straight to Recovered at t = 0</p>
+      </div>
+
+      <div class="slider-field">
+        <div class="slider-label"><label for="days">Days to simulate</label><output id="days-out">300</output></div>
+        <input id="days" type="range" min="30" max="730" step="5" value="300" />
+      </div>
+
+      <div class="readouts">
+        <div class="readout">
+          <span class="readout-label">R₀</span>
+          <span class="readout-value" id="r0">—</span>
+        </div>
+        <div class="readout">
+          <span class="readout-label">Effective R₀</span>
+          <span class="readout-value" id="eff-r0">—</span>
+        </div>
+        <div class="readout">
+          <span class="readout-label">Herd immunity</span>
+          <span class="readout-value" id="herd">—</span>
+        </div>
+        <div class="readout">
+          <span class="readout-label">Peak infected</span>
+          <span class="readout-value" id="peak">—</span>
+        </div>
+        <div class="readout">
+          <span class="readout-label">Total recovered</span>
+          <span class="readout-value" id="recovered">—</span>
+        </div>
+      </div>
+
+      <div class="verdict" id="verdict">—</div>
+    </aside>
+
+    <!-- Chart -->
+    <section class="panel chart-panel">
+      <div class="chart-head">
+        <h2>Outbreak curve</h2>
+        <div class="legend">
+          <span class="legend-item"><i class="dot dot-s"></i>Susceptible</span>
+          <span class="legend-item"><i class="dot dot-i"></i>Infected</span>
+          <span class="legend-item"><i class="dot dot-r"></i>Recovered</span>
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="chart"></canvas>
+        <div class="tooltip" id="tooltip" hidden></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="explainer">
+    <h2>What am I looking at?</h2>
+    <p class="plain">
+      You're watching a simple model of how a disease moves through a population.
+      Every person is in one of three states:
+      <strong>Susceptible</strong> (can still catch it),
+      <strong>Infected</strong> (currently contagious), or
+      <strong>Recovered</strong> (now immune — or vaccinated).
+      Each day, some susceptible people catch the disease from the infected, and
+      some infected people recover. The three curves show how many people are in
+      each state over time. When the terracotta (infected) curve rises, the disease
+      is spreading; when it falls, it's dying out. No biology or coding background
+      needed — just drag the sliders and watch what happens.
+    </p>
+
+    <h2>The math (for the curious)</h2>
+    <div class="equations">
+      <div class="eq-card">
+        <div class="eq">$$\frac{dS}{dt} = -\beta\,\frac{S I}{N}$$</div>
+        <p>Susceptible people become infected at a rate set by β.</p>
+      </div>
+      <div class="eq-card">
+        <div class="eq">$$\frac{dI}{dt} = \beta\,\frac{S I}{N} - \gamma I$$</div>
+        <p>Infected people recover at a rate set by γ.</p>
+      </div>
+      <div class="eq-card">
+        <div class="eq">$$\frac{dR}{dt} = \gamma I$$</div>
+        <p>Recovered (and vaccinated) people gain immunity.</p>
+      </div>
+    </div>
+
+    <div class="eq-inline">
+      <span class="eq-inline-item">\(R_0 = \dfrac{\beta}{\gamma}\)</span>
+      <span class="eq-inline-item">\(\text{herd immunity} = 1 - \dfrac{1}{R_0}\)</span>
+      <span class="eq-inline-item">\(R_{\text{eff}} = R_0 \cdot \dfrac{S}{N}\)</span>
+    </div>
+
+    <p class="tech-note">
+      These ODEs are integrated with a 4th-order Runge–Kutta method written in Rust
+      and compiled to WebAssembly — so the simulation runs at native speed, right in
+      your browser, with no server.
+    </p>
+  </footer>
+
+  <script type="module" src="./app.js"></script>
+  <script>
+    // Typeset all $$...$$ and \(...\) math with KaTeX (LaTeX-quality output).
+    document.addEventListener("DOMContentLoaded", function () {
+      if (window.renderMathInElement) {
+        renderMathInElement(document.body, {
+          delimiters: [
+            { left: "$$", right: "$$", display: true },
+            { left: "\\(", right: "\\)", display: false },
+          ],
+          throwOnError: false,
+        });
+      }
+    });
+  </script>
+</body>
+</html>

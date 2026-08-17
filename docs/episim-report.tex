@@ -6,12 +6,25 @@
 \usepackage{amsmath, amssymb}
 \usepackage{booktabs}
 \usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{newtxtext}
+\usepackage{tikz}
 \usepackage{enumitem}
 \usepackage{listings}
 \usepackage[hidelinks]{hyperref}
+\hypersetup{
+  pdfauthor={Dishant},
+  pdftitle={EpiSim: An Interactive SIR Epidemiology Simulator in Rust + WebAssembly}
+}
 
 \definecolor{rustorange}{RGB}{222,165,132}
 \definecolor{codebg}{RGB}{248,248,248}
+
+% Cover-page colors (from the original cover design)
+\definecolor{ink}{HTML}{1E2516}
+\definecolor{maple}{HTML}{8E261B}
+\definecolor{gold}{HTML}{BC7921}
+\definecolor{brown}{HTML}{75452A}
 
 % The listings package may not ship a Rust definition; define one.
 \lstdefinelanguage{Rust}{
@@ -56,7 +69,28 @@
 \date{August 2026}
 
 \begin{document}
-\maketitle
+
+% ---------- Cover page (full-bleed art) ----------
+\thispagestyle{empty}
+\begin{tikzpicture}[remember picture, overlay]
+  \node[anchor=north west, inner sep=0pt] at (current page.north west)
+    {\includegraphics[width=\paperwidth, height=\paperheight]{flbird-cover.png}};
+
+  \node[anchor=north, text=ink, align=center]
+    at ([yshift=-2.0cm] current page.north) {%
+    {\color{maple}\small\bfseries\MakeUppercase{A computational biology project}}\\[3mm]
+    {\fontsize{28}{34}\selectfont\bfseries Simulating Epidemics}\\[1mm]
+    {\fontsize{28}{34}\selectfont\bfseries in Rust + WebAssembly}%
+  };
+
+  \node[anchor=south, text=ink, align=center]
+    at ([yshift=1.6cm] current page.south) {%
+    {\color{gold}\rule{3.2cm}{0.4pt}}\\[2.5mm]
+    {\large\bfseries Dishant}\\[1.5mm]
+    {\color{brown}\normalsize August 2026}%
+  };
+\end{tikzpicture}
+\clearpage
 
 \begin{abstract}
 \noindent
